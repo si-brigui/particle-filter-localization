@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { segment, raySegment, castRay, distanceToSegment, rectangle } from "./geometry";
 import { mulberry32, gaussian, wrapAngle } from "./random";
-import { WORLDS, isFree } from "./world";
-import { moveRobot } from "./robot";
+import { WORLDS, isFree, randomFreePose } from "./world";
+import { moveRobot, ROBOT_RADIUS } from "./robot";
 import {
   systematicResample,
   effectiveSampleSize,
@@ -146,3 +146,31 @@ describe("full localization", () => {
     expect(last[30]).toBeLessThan(0.3);
   }, 30000);
 });
+
+describe("autopilot", () => {
+  it("drives the whole route from any free start, also around walls", () => {
+    for (const world of WORLDS) {
+      const rand = mulberry32(3);
+      for (let k = 0; k < 30; k++) {
+        const sim = { world, truth: randomFreePose(world, rand, 0.32), waypoint: 1 };
+        const reached = new Set();
+        for (let i = 0; i < 4000 && reached.size < world.route.length; i++) {
+          const before = sim.waypoint;
+          const control = autopilot(sim);
+          sim.truth = moveRobot(world, sim.truth, control.v, control.w, 1 / 15).pose;
+          if (sim.waypoint !== before) reached.add(before);
+        }
+        expect(reached.size).toBe(world.route.length);
+      }
+    }
+  }, 60000);
+
+  it("never drops a kidnapped robot onto a wall", () => {
+    const sim = createSimulation(apartment, { seed: 9, count: 50 });
+    for (let k = 0; k < 200; k++) {
+      kidnap(sim);
+      expect(isFree(apartment, sim.truth.x, sim.truth.y, ROBOT_RADIUS)).toBe(true);
+    }
+  });
+});
+

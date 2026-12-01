@@ -1,7 +1,7 @@
 import { mulberry32, gaussian, wrapAngle } from "./random";
 import { randomFreePose } from "./world";
 import { moveRobot, sense, beamAngles, steerTowards, ROBOT_RADIUS } from "./robot";
-import { castRay } from "./geometry";
+import { lookaheadPoint } from "./navigation";
 import { createParticles, filterStep, createRecoveryState, DEFAULT_PARAMS } from "./particleFilter";
 
 export function createSimulation(world, { seed = 1, count = 1000, params = DEFAULT_PARAMS } = {}) {
@@ -28,49 +28,17 @@ export function createSimulation(world, { seed = 1, count = 1000, params = DEFAU
   };
 }
 
-function canSee(world, pose, point) {
-  const dx = point[0] - pose.x;
-  const dy = point[1] - pose.y;
-  const distance = Math.hypot(dx, dy);
-  const angle = Math.atan2(dy, dx);
-  for (const side of [-1, 0, 1]) {
-    const ox = pose.x + side * ROBOT_RADIUS * Math.cos(angle + Math.PI / 2);
-    const oy = pose.y + side * ROBOT_RADIUS * Math.sin(angle + Math.PI / 2);
-    if (castRay(world.walls, ox, oy, angle, distance) < distance - 0.05) return false;
-  }
-  return true;
-}
-
-function nearestVisibleWaypoint(world, pose) {
-  let best = -1;
-  let bestDistance = Infinity;
-  world.route.forEach((p, i) => {
-    const d = Math.hypot(p[0] - pose.x, p[1] - pose.y);
-    if (d > 0.3 && d < bestDistance && canSee(world, pose, p)) {
-      best = i;
-      bestDistance = d;
-    }
-  });
-  return best;
-}
-
 export function autopilot(sim, speed = 0.9) {
   const { world, truth } = sim;
   const route = world.route;
-  let target = route[sim.waypoint % route.length];
-  if (!canSee(world, truth, target)) {
-    const visible = nearestVisibleWaypoint(world, truth);
-    if (visible >= 0) {
-      sim.waypoint = visible;
-      target = route[visible];
-    } else {
-      const ahead = castRay(world.walls, truth.x, truth.y, truth.t, 3);
-      return { v: ahead > 0.6 ? speed * 0.7 : 0, w: ahead > 0.6 ? 0 : 1.5, distance: Infinity };
-    }
+  const target = route[sim.waypoint % route.length];
+  const distance = Math.hypot(target[0] - truth.x, target[1] - truth.y);
+  if (distance < 0.25) {
+    sim.waypoint = (sim.waypoint + 1) % route.length;
+    return autopilot(sim, speed);
   }
-  const cmd = steerTowards(truth, target, speed);
-  if (cmd.distance < 0.25) sim.waypoint = (sim.waypoint + 1) % route.length;
-  return cmd;
+  const cmd = steerTowards(truth, lookaheadPoint(world, truth, target), speed);
+  return { ...cmd, distance };
 }
 
 export function stepSimulation(sim, control, dt = 1 / 15) {
@@ -103,7 +71,7 @@ export function stepSimulation(sim, control, dt = 1 / 15) {
 }
 
 export function kidnap(sim) {
-  sim.truth = randomFreePose(sim.world, sim.rand);
+  sim.truth = randomFreePose(sim.world, sim.rand, ROBOT_RADIUS + 0.1);
   return sim;
 }
 

@@ -73,11 +73,11 @@ export function isFree(world, x, y, clearance = 0.2) {
   return distanceToWalls(world.walls, x, y) >= clearance;
 }
 
-export function randomFreePose(world, rand) {
+export function randomFreePose(world, rand, clearance = 0.2) {
   for (let i = 0; i < 10000; i++) {
     const x = rand() * world.width;
     const y = rand() * world.height;
-    if (isFree(world, x, y)) return { x, y, t: (rand() * 2 - 1) * Math.PI };
+    if (isFree(world, x, y, clearance)) return { x, y, t: (rand() * 2 - 1) * Math.PI };
   }
   return { ...world.start };
 }
